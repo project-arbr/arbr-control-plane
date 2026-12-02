@@ -76,7 +76,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "concurrently": "^10.0.3",
-    "eslint": "^10.7.0",
+    "eslint": "^10.16.0",
     "globals": "^17.7.0",
     "mongodb-memory-server": "^11.2.0",
     "supertest": "^7.2.2",
