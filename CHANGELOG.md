@@ -33,6 +33,8 @@ changelogs under `clients/`.
   operator's key and prompts were sent to the vendor's public API instead. Base-URL
   resolution now lives in one place (`connections.resolveBaseURL`) shared by the gateway,
   the router, and the embeddings endpoint.
+- Dependency updates for known CVEs in production deps: `mongoose` 9.13.1, `ws` 8.23.1,
+  `body-parser` 2.4.0, `cross-spawn` 7.1.2, `zod` 4.6.7 (lockfile only for the last three).
 
 ## [0.3.0] - 2026-07-22
 
