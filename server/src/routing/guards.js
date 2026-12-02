@@ -55,4 +55,17 @@ function checkModel(model, ctx = {}) {
   return { ok: true };
 }
 
-module.exports = { hasVisionContent, isVisionCapable, governanceFor, checkModel };
+// The models an API key may see on discovery endpoints (/v1/models, /v1/providers): its
+// allow-list plus its default model, or null when the key is unrestricted (no key, or an
+// empty allow-list). Listing models a key cannot call leaks other tenants' model ids and
+// prices when one Arbr serves several accounts, so discovery follows the same allow-list
+// that chat enforces.
+function visibleModelsFor(apiKey) {
+  const allowed = apiKey?.allowedModels || [];
+  if (!allowed.length) return null;
+  const ids = new Set(allowed);
+  if (apiKey.defaultModel) ids.add(apiKey.defaultModel);
+  return ids;
+}
+
+module.exports = { hasVisionContent, isVisionCapable, governanceFor, checkModel, visibleModelsFor };

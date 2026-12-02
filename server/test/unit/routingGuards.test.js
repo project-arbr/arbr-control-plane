@@ -69,3 +69,12 @@ test("fallback order drops governance-violating candidates, keeps the primary", 
   assert.equal(filtered[0].model, "gpt-4o", "primary is always kept");
   assert.ok(!filtered.some((c) => c.model === "us.amazon.nova-lite-v1:0"), "disallowed cross-provider candidate is dropped");
 });
+
+test("visibleModelsFor: unrestricted keys see everything; restricted keys see allow-list + default", () => {
+  const { visibleModelsFor } = require("../../src/routing/guards");
+  assert.equal(visibleModelsFor(undefined), null, "no key (anonymous) is unrestricted");
+  assert.equal(visibleModelsFor({ allowedModels: [] }), null, "empty allow-list is unrestricted");
+  assert.equal(visibleModelsFor({ allowedModels: [], defaultModel: "d" }), null, "a default alone does not restrict");
+  assert.deepEqual([...visibleModelsFor({ allowedModels: ["a"] })], ["a"]);
+  assert.deepEqual([...visibleModelsFor({ allowedModels: ["a", "b"], defaultModel: "d" })].sort(), ["a", "b", "d"]);
+});

@@ -42,6 +42,8 @@ cd clients/python && python -m pytest -q
 | `server/test/unit/buildMatch.test.js` | `buildMatch()` — filter-to-MongoDB-match mapping |
 | `server/test/integration/requestsExport.test.js` | `GET /api/requests/export` — CSV streaming, filters, headers |
 | `server/test/integration/timeseries.test.js` | `GET /api/analytics/timeseries` — bucketing, sorting, filters |
+| `server/test/unit/engineFields.test.js` | `stripEngineFields()` — vLLM fields removed, OpenAI fields kept |
+| `server/test/integration/modelsDiscovery.test.js` | `GET /v1/models` key scoping, label/price PATCH, custom-provider response cleanup (JSON + SSE) |
 | `clients/js/test/client.test.js` | JS SDK — all client methods including cache token passthrough |
 | `clients/python/tests/test_client.py` | Python SDK — all client methods including cache token mapping |
 
