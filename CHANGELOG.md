@@ -7,6 +7,20 @@ changelogs under `clients/`.
 
 ## [Unreleased]
 
+### Security
+- `GET /v1/models` and `GET /v1/providers` now list only the models a key may call when the
+  key has `allowedModels` (plus its `defaultModel`). Before, a restricted key saw every live
+  model, so on a shared gateway one account could read other accounts' model ids and prices.
+  Keys without an allow-list see the same list as before.
+
+### Changed
+- Responses from custom (self-hosted, OpenAI-compatible) providers no longer carry engine
+  internals: vLLM's `kv_transfer_params`, `ec_transfer_params`, `prompt_text`,
+  `routed_experts`, and null `prompt_logprobs` / `prompt_token_ids` / `token_ids` /
+  `stop_reason` are removed at the top level and in `choices[]`, and a `system_fingerprint`
+  that names the engine (e.g. `vllm-0.33.0-...`) is dropped. Applies to JSON and to each SSE
+  chunk; streams are still relayed event by event. Built-in providers are unchanged.
+
 ### Added
 - Replica pools: half-open recovery. When a failed member's cooldown ends, only one request at a
   time tries it; the rest skip it until that trial succeeds or fails. `GET /api/replica-pools`

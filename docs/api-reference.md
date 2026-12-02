@@ -70,13 +70,15 @@ OpenAI-compatible embeddings endpoint — routes to Gemini or an OpenAI-compat p
 
 Lists models whose provider is currently connected (live), in the OpenAI model-list shape. Each entry has a `type` (`"chat"` or `"embedding"`) and, for chat models, a `toolCallSupported` flag that reflects what `/v1/chat/completions` will actually accept (an OpenAI-compat provider or `bedrock-nova`) — not just the model's raw capability. Embedding entries also carry their default `dimensions`. Only chat-capable models appear under `type: "chat"`; embedding/media models are not listed as chat.
 
+A key with `allowedModels` sees only those models (plus its `defaultModel`, if set). Keys without an allow-list, and anonymous calls when keys are not required, see every live model. Each entry's `label` is the model's label from the registry (set with `PATCH /api/models/:id`), or its id when no label is set. `inputPer1M`, `outputPer1M` and `tier` are the registry values, the same ones `PATCH /api/models/:id` sets.
+
 ### `GET /v1/task-types`
 
 Lists all supported task types with tier and description.
 
 ### `GET /v1/providers`
 
-Lists which providers are currently live and the model IDs each one serves. No credentials exposed.
+Lists which providers are currently live and the model IDs each one serves. No credentials exposed. A key with `allowedModels` sees only the providers that serve its models, and only those models.
 
 ### `/v1/realtime` (WebSocket)
 
@@ -117,6 +119,12 @@ Update label, tier, prices, or enabled state. Only the fields you send are chang
 
 ```json
 { "inputPer1M": 1.8, "outputPer1M": 7.0, "tier": "light" }
+```
+
+To give a model a readable name in `GET /v1/models`, send only `label`:
+
+```json
+{ "label": "SQL tuned v1" }
 ```
 
 ### `DELETE /api/models/:id`

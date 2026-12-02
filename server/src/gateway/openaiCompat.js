@@ -20,6 +20,7 @@ const promptInjection = require("./promptInjection");
 const { pushOverride } = require("./explain");
 const { governanceFor, checkModel } = require("../routing/guards");
 const replicaPool = require("./replicaPool");
+const { stripEngineFields, isCustomProvider } = require("./engineFields");
 
 // Providers whose wire protocol IS the OpenAI chat API. For these we transparently proxy the
 // raw request/response (preserving tools, tool_calls, vision content, response_format, and
@@ -265,6 +266,8 @@ async function proxyOpenAICompat(ctx) {
     res.setHeader("X-Arbr-Provider", member);
     res.setHeader("X-Arbr-Replica-Of", served.provider);
   }
+  // Self-hosted engines (vLLM) add non-OpenAI fields and their version; remove them.
+  const clean = isCustomProvider(eff, member);
 
   // — Non-streaming: relay the JSON body and status verbatim ————————————————————
   if (!body.stream) {
@@ -281,6 +284,7 @@ async function proxyOpenAICompat(ctx) {
         .json(data || { error: { message: "Upstream error", type: "server_error" } });
     }
     replicaPool.reportSuccess(member);
+    if (clean) stripEngineFields(data);
     const responseContent = data.choices?.[0]?.message?.content || "";
     if (settings?.outputGuardrailsEnabled && settings.outputGuardrailRules?.length) {
       const { blocked, ruleName } = outputGuardrail.check(responseContent, settings.outputGuardrailRules, meta.application);
@@ -316,6 +320,8 @@ async function proxyOpenAICompat(ctx) {
   // — Streaming: pipe the upstream SSE through unchanged, parsing usage as it passes ——
   // Output guardrails are not applied here — bytes are piped in real-time and buffering
   // the full response would defeat streaming. Non-streaming calls above are fully guarded.
+  // For a custom provider, events are relayed line by line instead of as raw bytes, so engine
+  // fields can be removed from each one; an event is still sent as soon as its line is complete.
   res.set({
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache",
@@ -338,26 +344,33 @@ async function proxyOpenAICompat(ctx) {
       const { done, value } = await reader.read();
       if (done) break;
       if (_firstChunk && value?.length > 0) { ttftMs = Date.now() - start; _firstChunk = false; }
-      res.write(Buffer.from(value)); // relay exact bytes
+      if (!clean) res.write(Buffer.from(value)); // relay exact bytes
       buf += decoder.decode(value, { stream: true });
-      let nl;
+      let nl, out = "";
       while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl).trim();
+        const rawLine = buf.slice(0, nl);
+        const line = rawLine.trim();
         buf = buf.slice(nl + 1);
-        if (!line.startsWith("data:")) continue;
-        const payload = line.slice(5).trim();
-        if (payload === "[DONE]") continue;
-        try {
-          const j = JSON.parse(payload);
-          if (j.usage) {
-            promptTokens = j.usage.prompt_tokens || promptTokens;
-            completionTokens = j.usage.completion_tokens || completionTokens;
-            cachedReadTokens = (j.usage.prompt_tokens_details && j.usage.prompt_tokens_details.cached_tokens) || cachedReadTokens;
-          }
-          const piece = j.choices?.[0]?.delta?.content;
-          if (typeof piece === "string") respText += piece;
-        } catch { /* partial/non-JSON keepalive line */ }
+        let j = null;
+        if (line.startsWith("data:")) {
+          const payload = line.slice(5).trim();
+          if (payload !== "[DONE]") { try { j = JSON.parse(payload); } catch { /* partial/non-JSON keepalive line */ } }
+        }
+        if (clean) out += (j && stripEngineFields(j) ? `data: ${JSON.stringify(j)}` : rawLine) + "\n";
+        if (!j || typeof j !== "object") continue;
+        if (j.usage) {
+          promptTokens = j.usage.prompt_tokens || promptTokens;
+          completionTokens = j.usage.completion_tokens || completionTokens;
+          cachedReadTokens = (j.usage.prompt_tokens_details && j.usage.prompt_tokens_details.cached_tokens) || cachedReadTokens;
+        }
+        const piece = j.choices?.[0]?.delta?.content;
+        if (typeof piece === "string") respText += piece;
       }
+      if (out) res.write(out);
+    }
+    if (clean) {
+      buf += decoder.decode();
+      if (buf) res.write(buf); // a last line with no newline
     }
     res.end();
     replicaPool.reportSuccess(member);

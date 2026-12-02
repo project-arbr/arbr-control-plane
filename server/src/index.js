@@ -27,6 +27,7 @@ const errorAlertMonitor = require("./routing/errorAlertMonitor");
 const canaryMonitor = require("./routing/canaryMonitor");
 const evalWorker = require("./eval/worker");
 const { supportsTools } = require("./gateway/capabilities");
+const { visibleModelsFor } = require("./routing/guards");
 const auth = require("./gateway/auth");
 const adminAuth = require("./api/adminAuth");
 const adminRateLimit = require("./api/adminRateLimit");
@@ -219,15 +220,19 @@ function buildApp({ resolveTenantDb = defaultResolveTenantDb, entitlements = def
   //   • OpenAI-compat providers (openai/deepseek/moonshot/xai/groq/mistral/litellm): yes — raw proxy
   //   • bedrock-nova + Amazon Nova model IDs: yes — via ChatBedrockConverse.bindTools()
   //   • Everything else (gemini/anthropic/non-Nova bedrock): no — returns 501 today
-  app.get("/v1/models", auth.middleware, async (_req, res) => {
+  //
+  // A key with an allow-list sees only the models it may call (see visibleModelsFor).
+  app.get("/v1/models", auth.middleware, async (req, res) => {
     try {
       const eff = await connections.effective();
       const liveSet = new Set(eff.liveIds);
+      const visible = visibleModelsFor(req.apiKey);
+      const canSee = (id) => !visible || visible.has(id);
       // Chat models only. Embedding / media rows (chatCapable === false) are not usable on
       // /v1/chat/completions, and listing them here made clients pick models the endpoint
       // rejects — e.g. nvidia/* embeddings that /v1/embeddings can't resolve either.
       const chatModels = registry.listModels()
-        .filter((m) => liveSet.has(m.provider) && m.chatCapable !== false);
+        .filter((m) => liveSet.has(m.provider) && m.chatCapable !== false && canSee(m.id));
       const chatData = chatModels.map((m) => ({
         id: m.id,
         object: "model",
@@ -243,7 +248,7 @@ function buildApp({ resolveTenantDb = defaultResolveTenantDb, entitlements = def
       }));
       // Embedding models the /v1/embeddings resolver actually accepts, so embeddings are
       // discoverable (they are not in the ModelEntry registry). Tagged type:"embedding".
-      const embeddingData = listEmbeddingModels(eff.liveIds).map((m) => ({
+      const embeddingData = listEmbeddingModels(eff.liveIds).filter((m) => canSee(m.id)).map((m) => ({
         id: m.id,
         object: "model",
         type: "embedding",
@@ -266,14 +271,16 @@ function buildApp({ resolveTenantDb = defaultResolveTenantDb, entitlements = def
   });
 
   // Provider discovery — lists which providers are live (no credentials exposed).
-  app.get("/v1/providers", auth.middleware, async (_req, res) => {
+  // A key with an allow-list sees only the providers serving its models, and only those models.
+  app.get("/v1/providers", auth.middleware, async (req, res) => {
     try {
       const eff = await connections.effective();
-      const allModels = registry.listModels();
+      const visible = visibleModelsFor(req.apiKey);
+      const allModels = registry.listModels().filter((m) => !visible || visible.has(m.id));
       const data = eff.liveIds.map((id) => {
         const providerModels = allModels.filter((m) => m.provider === id).map((m) => m.id);
         return { id, models: providerModels };
-      });
+      }).filter((p) => !visible || p.models.length > 0);
       res.json({ object: "list", data });
     } catch (err) {
       res.status(500).json({ error: "internal_error", message: String(err.message || err) });
