@@ -87,6 +87,13 @@ function order(providerId, eff, now = Date.now()) {
   return [...trial, ...healthy, ...cooling];
 }
 
+// The provider already has as many requests in flight from this gateway as its maxInFlight allows.
+// Counted per gateway process, like the rest of this module: with N gateway replicas the cap is N times larger.
+function full(id, eff) {
+  const max = eff?.providers?.[id]?.maxInFlight || 0;
+  return max > 0 && entry(id).inFlight >= max;
+}
+
 function acquire(id) { entry(id).inFlight += 1; }
 function release(id) { const s = entry(id); s.inFlight = Math.max(0, s.inFlight - 1); }
 
@@ -176,6 +183,7 @@ function snapshot(eff, now = Date.now()) {
         recovering: recovering(s, now),
         cooldownRemainingMs: Math.max(0, s.downUntil - now),
         inFlight: s.inFlight,
+        maxInFlight: eff.providers[id].maxInFlight || 0,
         consecutiveFailures: s.fails,
         served: s.served,
         failed: s.failed,
@@ -186,5 +194,5 @@ function snapshot(eff, now = Date.now()) {
 function _reset() { state.clear(); rotation.clear(); }
 
 module.exports = {
-  members, order, acquire, release, reportSuccess, reportFailure, reachable, watchInFlight, retryableStatus, snapshot, _reset,
+  members, order, full, acquire, release, reportSuccess, reportFailure, reachable, watchInFlight, retryableStatus, snapshot, _reset,
 };

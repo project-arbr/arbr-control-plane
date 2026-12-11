@@ -7,6 +7,13 @@ changelogs under `clients/`.
 
 ## [Unreleased]
 
+### Added
+- `maxInFlight` on custom providers: the most requests the gateway sends a provider at once. When
+  every member of its pool is full, `/v1/chat/completions` answers `429` with `Retry-After: 1` and
+  an OpenAI-shaped error (`code: "capacity"`) right away, instead of letting requests queue inside
+  the engine. 0 (the default) keeps today's behaviour. Shown in `GET /api/replica-pools`.
+- `Retry-After` on per-key and global requests-per-minute `429`s: the seconds left in the window.
+
 ### Security
 - `GET /v1/models` and `GET /v1/providers` now list only the models a key may call when the
   key has `allowedModels` (plus its `defaultModel`). Before, a restricted key saw every live

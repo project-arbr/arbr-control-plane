@@ -144,3 +144,21 @@ test("reachable: an open port is reachable, a black-holed one times out, a recen
   pool.reportSuccess("p-silent");
   assert.equal(await pool.reachable("p-silent", "http://10.255.255.1:8000/v1"), true, "answered just now");
 });
+
+test("full() is true only at a member's maxInFlight, and 0 means no cap", () => {
+  const e = eff({ a: { baseURL: "http://x/v1", pool: "qwen", draining: false, maxInFlight: 2 } });
+  assert.equal(pool.full("a", e), false);
+  pool.acquire("a"); pool.acquire("a");
+  assert.equal(pool.full("a", e), true);
+  pool.release("a");
+  assert.equal(pool.full("a", e), false);
+  for (let i = 0; i < 50; i++) pool.acquire("b");
+  assert.equal(pool.full("b", e), false);        // no maxInFlight: never full
+  assert.equal(pool.full("openai", e), false);   // built-in providers have no cap
+});
+
+test("snapshot reports each member's maxInFlight", () => {
+  const e = eff({ a: { baseURL: "http://x/v1", pool: "qwen", draining: false, maxInFlight: 32 } });
+  const row = pool.snapshot(e).find((r) => r.provider === "a");
+  assert.equal(row.maxInFlight, 32);
+});

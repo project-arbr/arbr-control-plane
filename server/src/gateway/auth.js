@@ -36,7 +36,12 @@ async function _keysByHash() {
 }
 
 // Multi-replica RPM (Mongo fixed-window counters; see routing/rateLimit.js).
-const { overRpmLimit } = require("../routing/rateLimit");
+const { overRpmLimit, windowStart } = require("../routing/rateLimit");
+
+// Seconds until the current one-minute rate window ends, for the Retry-After header of an RPM 429.
+function retryAfterSeconds(now = Date.now()) {
+  return String(Math.max(1, Math.ceil((windowStart(now) + 60_000 - now) / 1000)));
+}
 
 // Throttled lastUsedAt stamping (at most once per minute per key, async).
 const _lastStamped = new Map();
@@ -114,6 +119,7 @@ async function middleware(req, res, next) {
     const s = await Settings.get();
     if (s.globalRpmGuardrail) {
       if (await overRpmLimit("__global__", s.globalRpmGuardrail)) {
+        res.set("Retry-After", retryAfterSeconds());
         return res.status(429).json({
           error: "rate_limit_exceeded",
           message: `Global gateway rate limit of ${s.globalRpmGuardrail} req/min reached.`,
@@ -134,6 +140,7 @@ async function middleware(req, res, next) {
         return res.status(401).json({ error: "expired_api_key", message: `API key "${doc.name}" expired on ${doc.expiresAt.toISOString().slice(0, 10)}.` });
       }
       if (await overRpmLimit(`key:${doc.keyHash}`, doc.rpm)) {
+        res.set("Retry-After", retryAfterSeconds());
         return res.status(429).json({
           error: "rate_limited",
           message: `API key "${doc.name}" is over its ${doc.rpm} requests/minute limit.`,
@@ -214,4 +221,5 @@ async function resolveAnyKey(authHeader) {
   return doc;
 }
 
-module.exports = { middleware, resolveKey, resolveReadToken, resolveAnyKey, hashKey, invalidate, requireApiKeyOn, setRequireApiKey };
+module.exports = {
+  retryAfterSeconds, middleware, resolveKey, resolveReadToken, resolveAnyKey, hashKey, invalidate, requireApiKeyOn, setRequireApiKey };

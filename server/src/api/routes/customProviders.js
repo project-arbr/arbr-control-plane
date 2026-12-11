@@ -17,7 +17,7 @@ const router = express.Router();
 // ── custom providers ──
 function cpView(d) {
   return { id: d.id, label: d.label, baseURL: d.baseURL, last4: d.last4, enabled: d.enabled,
-    pool: d.pool || "", draining: !!d.draining, createdAt: d.createdAt };
+    pool: d.pool || "", draining: !!d.draining, maxInFlight: d.maxInFlight || 0, createdAt: d.createdAt };
 }
 
 // Trailing "/" removed with a loop, not /\/+$/, which backtracks polynomially on long runs of "/".
@@ -25,6 +25,12 @@ function stripTrailingSlashes(v) {
   let end = v.length;
   while (end > 0 && v[end - 1] === "/") end--;
   return v.slice(0, end);
+}
+
+// A request cap per provider: a whole number, 0 (no cap) or more. null when invalid.
+function cleanMaxInFlight(v) {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 && n <= 100000 ? n : null;
 }
 
 // Replica pool names share the id alphabet so they are safe in URLs and logs.
@@ -48,7 +54,8 @@ router.get("/custom-providers", async (_req, res, next) => {
 
 router.post("/custom-providers", requireRole("administrator"), async (req, res, next) => {
   try {
-    const { id, label, baseURL, apiKey, pool } = req.body || {};
+    const { id, label, baseURL, apiKey, pool, maxInFlight } = req.body || {};
+    if (maxInFlight !== undefined && cleanMaxInFlight(maxInFlight) === null) return res.status(400).json({ error: "maxInFlight must be a whole number, 0 or more" });
     if (!id || !String(id).trim()) return res.status(400).json({ error: "id is required" });
     if (!label || !String(label).trim()) return res.status(400).json({ error: "label is required" });
     if (!baseURL || !String(baseURL).trim()) return res.status(400).json({ error: "baseURL is required" });
@@ -63,6 +70,7 @@ router.post("/custom-providers", requireRole("administrator"), async (req, res, 
       last4: cleanKey.slice(-4),
       enabled: true,
       pool: cleanPool(pool),
+      maxInFlight: maxInFlight === undefined ? 0 : cleanMaxInFlight(maxInFlight),
     });
     connections.invalidate();
     res.status(201).json(cpView(doc.toObject()));
@@ -88,6 +96,11 @@ router.patch("/custom-providers/:id", requireRole("administrator"), async (req, 
     if (typeof req.body.pool === "string") update.pool = cleanPool(req.body.pool);
     // Draining is how a GPU owner's reclaim reaches the gateway: no new requests, in-flight finish.
     if (typeof req.body.draining === "boolean") update.draining = req.body.draining;
+    if (req.body.maxInFlight !== undefined) {
+      const m = cleanMaxInFlight(req.body.maxInFlight);
+      if (m === null) return res.status(400).json({ error: "maxInFlight must be a whole number, 0 or more" });
+      update.maxInFlight = m;
+    }
     await CustomProvider.updateOne({ id: req.params.id }, { $set: update });
     connections.invalidate();
     if ("draining" in update && update.draining !== !!doc.draining) {

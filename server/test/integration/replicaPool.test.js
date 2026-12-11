@@ -295,3 +295,29 @@ test("a client error is relayed, not retried, and does not mark the member unhea
   const health = (await agent.get("/api/replica-pools")).body;
   assert.ok(health.every((h) => h.healthy));
 });
+
+test("maxInFlight: a full member is skipped, and when every member is full the caller gets 429 with Retry-After", async (t) => {
+  if (maybeSkip(t)) return;
+  for (const id of ["a", "b"]) {
+    const r = await agent.patch(`/api/custom-providers/pool-${id}`).send({ maxInFlight: 1 });
+    assert.equal(r.body.maxInFlight, 1);
+  }
+  assert.equal((await agent.patch("/api/custom-providers/pool-a").send({ maxInFlight: -1 })).status, 400);
+  try {
+    ups.a.mode = "freeze"; ups.b.mode = "freeze";
+    // Two requests hold the two slots (one per member); they never complete.
+    const held = [chat().catch(() => {}), chat().catch(() => {})];
+    for (let i = 0; i < 40 && ups.a.hits + ups.b.hits < 2; i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(ups.a.hits + ups.b.hits, 2, "one request on each member");
+    const third = await chat();
+    assert.equal(third.status, 429);
+    assert.equal(third.headers["retry-after"], "1");
+    assert.equal(third.body.error.code, "capacity");
+    assert.equal(third.body.error.type, "rate_limit_error");
+    assert.equal(ups.a.hits + ups.b.hits, 2, "the refused request reached no member");
+    void held;
+  } finally {
+    for (const u of [ups.a, ups.b]) { for (const res of u.held.splice(0)) res.destroy(); }
+    for (const id of ["a", "b"]) await agent.patch(`/api/custom-providers/pool-${id}`).send({ maxInFlight: 0 });
+  }
+});
