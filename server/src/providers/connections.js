@@ -246,6 +246,7 @@ async function compute() {
         shadowsBuiltin: KNOWN_PROVIDERS.includes(cp.id),
         pool: cp.pool || null,
         draining: !!cp.draining,
+        maxInFlight: cp.maxInFlight || 0,
       };
     } catch { /* skip undecodable */ }
   }

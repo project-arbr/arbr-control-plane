@@ -205,9 +205,11 @@ async function proxyOpenAICompat(ctx) {
   // Try members in order. Move on when a member cannot be reached, or answers with a status
   // meaning it is overloaded or going away; the last member's answer is relayed whatever it is.
   // Nothing has reached the client yet, so a retry is invisible to it.
-  let upstream = null, lastErr = null;
+  let upstream = null, lastErr = null, skippedFull = 0;
   for (let i = 0; i < candidates.length; i++) {
     member = candidates[i];
+    // At its maxInFlight: try the next member without sending anything.
+    if (replicaPool.full(member, eff)) { skippedFull += 1; continue; }
     attempts += 1;
     const base = member === served.provider ? baseURL : openAICompatBaseURL(member, eff);
     // Honors a rule- or application-pinned key; falls back to the provider default when the
@@ -248,6 +250,13 @@ async function proxyOpenAICompat(ctx) {
       continue;
     }
     break;
+  }
+  if (!upstream && skippedFull === candidates.length) {
+    // Every member is at its cap. Refuse now, so the caller can retry elsewhere, rather than queue.
+    const msg = `"${served.provider}" is at capacity. Retry in a moment.`;
+    logRecord({ latencyMs: 0, status: "failure", errorMessage: msg });
+    res.set("Retry-After", "1");
+    return res.status(429).json({ error: { message: msg, type: "rate_limit_error", code: "capacity" } });
   }
   if (!upstream) {
     logRecord({ latencyMs: Date.now() - start, status: "failure", errorMessage: String(lastErr?.message || lastErr) });

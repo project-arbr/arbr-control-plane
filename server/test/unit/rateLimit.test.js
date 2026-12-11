@@ -35,3 +35,12 @@ test("memory fallback resets on new window", () => {
   assert.equal(_overRpmLimitMemory("k2", 3, now), true);
   assert.equal(_overRpmLimitMemory("k2", 3, now + WINDOW_MS), false);
 });
+
+test("Retry-After for an RPM 429 is the seconds left in the window, at least 1", () => {
+  const { retryAfterSeconds } = require("../../src/gateway/auth");
+  const ws = windowStart(Date.UTC(2026, 11, 11, 10, 0, 30));
+  assert.equal(retryAfterSeconds(ws), "60");
+  assert.equal(retryAfterSeconds(ws + 59_500), "1");
+  assert.equal(retryAfterSeconds(ws + 59_999), "1");
+  assert.equal(retryAfterSeconds(ws + 30_000), "30");
+});

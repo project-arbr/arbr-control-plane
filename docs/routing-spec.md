@@ -221,6 +221,11 @@ still resolves a model to one provider. Dispatch (`gateway/replicaPool.js`, used
 - **Drain:** `PATCH /api/custom-providers/:id {"draining": true}` stops new requests to a
   member; requests already in flight finish. It is audit-logged. When every member is
   draining the gateway answers `503 no_replica_available`.
+- **Capacity cap:** `maxInFlight` on a custom provider (`POST`/`PATCH /api/custom-providers`, 0 = no cap)
+  is the most requests this gateway sends it at once. A full member is skipped; when every member is
+  full the caller gets `429` with `Retry-After: 1` and an OpenAI-shaped error (`code: "capacity"`)
+  at once, instead of waiting in the engine's queue. Works for providers without a pool too. Counted
+  per gateway process, so with several gateway replicas the effective cap is that many times larger.
 - **Attribution:** the request record's `provider` is the member that served; `replicaOf`
   is the provider routing chose (when different) and `replicaAttempts` counts members tried.
   The response carries `X-Arbr-Provider` (the member) and `X-Arbr-Replica-Of`.
