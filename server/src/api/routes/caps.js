@@ -17,11 +17,17 @@ router.get("/caps", async (_req, res, next) => {
 });
 
 const CAP_ACTIONS = ["alert", "downgrade", "block"];
+// What a cap counts: "spend" (USD, the default) or "requests" (a request quota, e.g. a free tier's N a day).
+// Fixed at creation: switching it would mix two kinds of count in the same window's counter.
+const CAP_METRICS = ["spend", "requests"];
 
 router.post("/caps", requireRole("operator"), async (req, res, next) => {
   try {
-    const { dimension, value, period, limit, action, warningThreshold } = req.body || {};
+    const { dimension, value, period, limit, action, warningThreshold, metric } = req.body || {};
     if (!(Number(limit) > 0)) return res.status(400).json({ error: "limit must be a positive number" });
+    if (metric != null && !CAP_METRICS.includes(metric)) {
+      return res.status(400).json({ error: `metric must be one of: ${CAP_METRICS.join(", ")}` });
+    }
     const allowed = ["application", "provider", "department", "workflow", "model", "user"];
     const dim = dimension && allowed.includes(dimension) ? dimension : null;
     if (dim && !value) return res.status(400).json({ error: `value is required for a ${dim} cap` });
@@ -29,13 +35,14 @@ router.post("/caps", requireRole("operator"), async (req, res, next) => {
       dimension: dim,
       value: dim ? value : null,
       period: period === "day" ? "day" : "month",
+      metric: metric || "spend",
       limit: Number(limit),
       action: CAP_ACTIONS.includes(action) ? action : "alert",
       warningThreshold: warningThreshold != null ? Math.min(1, Math.max(0, Number(warningThreshold))) : 0.8,
       enabled: true,
     });
     capEngine.invalidate();
-    setImmediate(() => logAction("cap.create", "cap", cap._id, { dimension: dim, value, period, limit, action }, req.user));
+    setImmediate(() => logAction("cap.create", "cap", cap._id, { dimension: dim, value, period, limit, action, metric: cap.metric }, req.user));
     res.json(await capStatus(cap.toObject()));
   } catch (e) { next(e); }
 });
