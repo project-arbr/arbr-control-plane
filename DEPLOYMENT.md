@@ -133,10 +133,14 @@ need the public hostname.
 
 ## Operational notes & limits
 
-- **Single instance by design (today).** The response cache, per-key rate-limit windows, and
-  rule/policy caches are in-process. Two instances behind a load balancer will each keep their
-  own; budgets/keys/rules are Mongo-backed and shared, but enforcement counters and cache hits
-  aren't. Scale vertically first; Redis-backed state is the documented future path.
+- **Horizontal scale is supported.** Budget enforcement (`CapSpend`) and per-key/global
+  rate-limit windows (`RateBucket`) use atomic Mongo counters, so they stay correct across any
+  number of instances behind a load balancer — see
+  [Running more than one replica](docs/deployment-gcp.md#running-more-than-one-replica). What
+  stays in-process is the response cache, the rule/policy caches, and the OpenTelemetry span
+  queue: each instance keeps its own, so a cache hit on one is not shared with another (these
+  caches are short-lived and reconverge). A shared cache (e.g. Redis) is the documented future
+  path for cache sharing, not for enforcement correctness.
 - **Restarts are cheap**: all durable state is in MongoDB. `docker compose restart app` (or
   redeploy the image) loses only the in-memory caches.
 - **Upgrades**: `git pull && docker compose build app && docker compose up -d app`. For a
