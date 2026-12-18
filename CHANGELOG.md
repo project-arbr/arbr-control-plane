@@ -8,6 +8,13 @@ changelogs under `clients/`.
 ## [Unreleased]
 
 ### Added
+- Request-count caps: a cap can limit the **number of requests** in its window, not only spend.
+  `POST /api/caps` accepts `metric: "spend" | "requests"` (defaults to `spend`); `limit` is a
+  request count when `metric` is `requests`. Request-count caps are enforced with the same hard,
+  multi-replica-safe counters as spend caps.
+- Multiple API keys per provider, selectable in routing: a provider can hold more than one
+  credential, and routing rules can pick which key serves a request. Request history and the
+  requests export can be filtered by the provider key that served each call.
 - `maxInFlight` on custom providers: the most requests the gateway sends a provider at once. When
   every member of its pool is full, `/v1/chat/completions` answers `429` with `Retry-After: 1` and
   an OpenAI-shaped error (`code: "capacity"`) right away, instead of letting requests queue inside
