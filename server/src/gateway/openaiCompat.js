@@ -426,6 +426,15 @@ async function handleOpenAICompat(req, res) {
     });
   }
 
+  // `stream` must be a real boolean. A string like "false" is truthy here (so the request took the streaming path)
+  // but the engine reads it as false and answers with plain JSON, which the stream parser can't meter: the answer
+  // was logged at 0 tokens and $0. OpenAI rejects non-boolean values too.
+  if (body.stream != null && typeof body.stream !== "boolean") {
+    return res.status(400).json({
+      error: { message: "stream must be true or false", type: "invalid_request_error", param: "stream" },
+    });
+  }
+
   // Parallel: settings + router + appConfig are independent reads.
   const appName = req.apiKey?.application || "openai-compat";
   const [settings, routerResult, appCfg] = await Promise.all([

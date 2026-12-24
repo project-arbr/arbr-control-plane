@@ -192,3 +192,16 @@ test("a limit under the guardrail is left as sent", async (t) => {
   assert.equal(r.status, 200);
   assert.equal(up.last.max_tokens, 10);
 });
+
+test("a non-boolean stream value is rejected, so it can't get an unmetered answer", async (t) => {
+  if (maybeSkip(t)) return;
+  const key = await makeKey();
+  for (const v of ["false", "true", 0, 1, {}]) {
+    const r = await chat(key, { stream: v });
+    assert.equal(r.status, 400, `stream=${JSON.stringify(v)}`);
+    assert.equal(r.body.error.param, "stream");
+  }
+  assert.equal(up.last, null, "nothing reached the upstream");
+  const ok = await chat(key, { stream: false });
+  assert.equal(ok.status, 200);
+});

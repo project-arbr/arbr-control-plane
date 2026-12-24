@@ -24,6 +24,8 @@ changelogs under `clients/`.
   (`stream_options.include_usage`) and records it. Before, a stream without that option was logged
   at 0 tokens and $0. A client that didn't ask for usage doesn't receive the usage-only event,
   even from an upstream that sends it unasked (as the OpenAI API behaves).
+- `/v1/chat/completions` rejects a `stream` that isn't `true` or `false` (400). Before, `"stream": "false"`
+  took the streaming path while the engine answered with plain JSON, so the answer was logged at 0 tokens and $0.
 - The max-tokens guardrail also clamps `max_completion_tokens` (which takes precedence upstream),
   and fills in the ceiling when a request to a custom provider sets no output limit. Hosted APIs
   are left as sent (OpenAI's reasoning models reject `max_tokens`).
