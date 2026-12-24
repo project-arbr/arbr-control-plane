@@ -22,7 +22,8 @@ changelogs under `clients/`.
   without a bound user still take the end user from the request, as before.
 - Streamed chat completions are always metered: the gateway asks the upstream for usage
   (`stream_options.include_usage`) and records it. Before, a stream without that option was logged
-  at 0 tokens and $0. A client that didn't ask for usage doesn't receive the usage-only event.
+  at 0 tokens and $0. A client that didn't ask for usage doesn't receive the usage-only event,
+  even from an upstream that sends it unasked (as the OpenAI API behaves).
 - The max-tokens guardrail also clamps `max_completion_tokens` (which takes precedence upstream),
   and fills in the ceiling when a request to a custom provider sets no output limit. Hosted APIs
   are left as sent (OpenAI's reasoning models reject `max_tokens`).

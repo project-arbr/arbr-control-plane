@@ -165,7 +165,8 @@ test("streaming from a custom provider: chunks are cleaned and the first one arr
     const resp = await fetch(`http://127.0.0.1:${server.address().port}/v1/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: MINE, stream: true, messages: [{ role: "user", content: "hi" }] }),
+      // Asks for usage: a client that doesn't ask no longer receives the usage-only event (meteringIntegrity.test.js).
+      body: JSON.stringify({ model: MINE, stream: true, stream_options: { include_usage: true }, messages: [{ role: "user", content: "hi" }] }),
     });
     assert.equal(resp.status, 200);
     const reader = resp.body.getReader();
