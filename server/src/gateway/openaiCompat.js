@@ -170,6 +170,17 @@ async function proxyOpenAICompat(ctx) {
   } = ctx;
 
   const upstreamBody = { ...body, model: served.model };
+  // A stream only reports token usage when asked (stream_options.include_usage). Without it the request was logged
+  // at 0 tokens and $0, so streaming was unmetered. Always ask; if the client didn't, the usage-only event is
+  // dropped from what it receives (below), so clients that read choices[0] of every event don't break.
+  const hideUsage = !!body.stream && body.stream_options?.include_usage !== true;
+  if (body.stream) upstreamBody.stream_options = { ...(body.stream_options || {}), include_usage: true };
+  // An omitted output limit runs to the model's context length, past the guardrail. Fill it in for custom
+  // (self-hosted) providers only: OpenAI's reasoning models reject max_tokens, so hosted APIs are left as sent.
+  if (settings?.maxTokensGuardrail && body.max_tokens == null && body.max_completion_tokens == null
+      && isCustomProvider(eff, served.provider)) {
+    upstreamBody.max_tokens = settings.maxTokensGuardrail;
+  }
   const start = Date.now();
   const gatewayOverheadMs = _reqStart != null ? start - _reqStart : null;
 
@@ -277,6 +288,8 @@ async function proxyOpenAICompat(ctx) {
   }
   // Self-hosted engines (vLLM) add non-OpenAI fields and their version; remove them.
   const clean = isCustomProvider(eff, member);
+  // Relay line by line (not raw bytes) when engine fields are stripped or the injected usage event is hidden.
+  const lineMode = clean || hideUsage;
 
   // — Non-streaming: relay the JSON body and status verbatim ————————————————————
   if (!body.stream) {
@@ -353,7 +366,7 @@ async function proxyOpenAICompat(ctx) {
       const { done, value } = await reader.read();
       if (done) break;
       if (_firstChunk && value?.length > 0) { ttftMs = Date.now() - start; _firstChunk = false; }
-      if (!clean) res.write(Buffer.from(value)); // relay exact bytes
+      if (!lineMode) res.write(Buffer.from(value)); // relay exact bytes
       buf += decoder.decode(value, { stream: true });
       let nl, out = "";
       while ((nl = buf.indexOf("\n")) >= 0) {
@@ -365,7 +378,10 @@ async function proxyOpenAICompat(ctx) {
           const payload = line.slice(5).trim();
           if (payload !== "[DONE]") { try { j = JSON.parse(payload); } catch { /* partial/non-JSON keepalive line */ } }
         }
-        if (clean) out += (j && stripEngineFields(j) ? `data: ${JSON.stringify(j)}` : rawLine) + "\n";
+        const usageOnly = !!(j && j.usage && Array.isArray(j.choices) && j.choices.length === 0);
+        if (lineMode && !(hideUsage && usageOnly)) {
+          out += (clean && j && stripEngineFields(j) ? `data: ${JSON.stringify(j)}` : rawLine) + "\n";
+        }
         if (!j || typeof j !== "object") continue;
         if (j.usage) {
           promptTokens = j.usage.prompt_tokens || promptTokens;
@@ -377,7 +393,7 @@ async function proxyOpenAICompat(ctx) {
       }
       if (out) res.write(out);
     }
-    if (clean) {
+    if (lineMode) {
       buf += decoder.decode();
       if (buf) res.write(buf); // a last line with no newline
     }
@@ -433,9 +449,14 @@ async function handleOpenAICompat(req, res) {
   const { router, eff } = routerResult;
   if (!router) return res.status(503).json(DEMO_503);
 
-  // Max-tokens guardrail: clamp body.max_tokens to the configured ceiling.
+  // Max-tokens guardrail: clamp body.max_tokens to the configured ceiling, and max_completion_tokens too (vLLM and
+  // OpenAI let it take precedence, so clamping only max_tokens could be bypassed). An omitted limit is filled in
+  // for custom providers in proxyOpenAICompat.
   if (settings.maxTokensGuardrail && body.max_tokens > settings.maxTokensGuardrail) {
     body.max_tokens = settings.maxTokensGuardrail;
+  }
+  if (settings.maxTokensGuardrail && body.max_completion_tokens > settings.maxTokensGuardrail) {
+    body.max_completion_tokens = settings.maxTokensGuardrail;
   }
 
   // Prompt injection detection — checked before routing/invoke, always returns JSON.
@@ -452,8 +473,10 @@ async function handleOpenAICompat(req, res) {
   const meta = {
     application: appName,
     workflow: body["x-arbr-workflow"] || req.headers["x-arbr-workflow"] || "completion",
-    userId: body.user || req.headers["x-arbr-user-id"] || req.apiKey?.userId || null,
-    department: body["x-arbr-department"] || req.headers["x-arbr-department"] || req.apiKey?.department || null,
+    // A key bound to a user or department keeps it: a body field or header can't re-attribute the request (and so
+    // dodge that user's caps or bill someone else). Unbound keys still take them, as before. Same rule as handler.js.
+    userId: req.apiKey?.userId || body.user || req.headers["x-arbr-user-id"] || null,
+    department: req.apiKey?.department || body["x-arbr-department"] || req.headers["x-arbr-department"] || null,
     // W3C trace context for the OTel span (stripped before storage; see logger.js).
     _traceparent: req.headers.traceparent,
     _tracestate: req.headers.tracestate,

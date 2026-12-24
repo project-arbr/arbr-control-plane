@@ -139,12 +139,13 @@ async function handleEmbeddings(req, res) {
   const inputs = Array.isArray(body.input) ? body.input : [body.input];
   const dims   = body.dimensions ?? null;
 
-  // Attribution — same field priority as openaiCompat.js
+  // Attribution: same field priority as openaiCompat.js
   const meta = {
     application: req.apiKey?.application || body.application || "unknown",
     workflow:    req.headers["x-arbr-workflow"] || body["x-arbr-workflow"] || "embedding",
-    userId:      body.user || req.headers["x-arbr-user-id"] || req.apiKey?.userId || null,
-    department:  body["x-arbr-department"] || req.headers["x-arbr-department"] || req.apiKey?.department || null,
+    // A key bound to a user or department keeps it (see openaiCompat.js).
+    userId:      req.apiKey?.userId || body.user || req.headers["x-arbr-user-id"] || null,
+    department:  req.apiKey?.department || body["x-arbr-department"] || req.headers["x-arbr-department"] || null,
     // W3C trace context for the OTel span (stripped before storage; see logger.js).
     _traceparent: req.headers.traceparent,
     _tracestate: req.headers.tracestate,
