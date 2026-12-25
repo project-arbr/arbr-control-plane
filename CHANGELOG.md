@@ -15,6 +15,20 @@ changelogs under `clients/`.
 - `Retry-After` on per-key and global requests-per-minute `429`s: the seconds left in the window.
 
 ### Security
+- A key bound to a user or department keeps it on `/v1/chat/completions` and `/v1/embeddings`:
+  `body.user`, `x-arbr-department` and the `x-arbr-user-id` header no longer override the key's
+  `userId`/`department` (the native handler already worked this way). Before, any caller could
+  re-attribute a request to another user, which moved its cost and dodged per-user caps. Keys
+  without a bound user still take the end user from the request, as before.
+- Streamed chat completions are always metered: the gateway asks the upstream for usage
+  (`stream_options.include_usage`) and records it. Before, a stream without that option was logged
+  at 0 tokens and $0. A client that didn't ask for usage doesn't receive the usage-only event,
+  even from an upstream that sends it unasked (as the OpenAI API behaves).
+- `/v1/chat/completions` rejects a `stream` that isn't `true` or `false` (400). Before, `"stream": "false"`
+  took the streaming path while the engine answered with plain JSON, so the answer was logged at 0 tokens and $0.
+- The max-tokens guardrail also clamps `max_completion_tokens` (which takes precedence upstream),
+  and fills in the ceiling when a request to a custom provider sets no output limit. Hosted APIs
+  are left as sent (OpenAI's reasoning models reject `max_tokens`).
 - `GET /v1/models` and `GET /v1/providers` now list only the models a key may call when the
   key has `allowedModels` (plus its `defaultModel`). Before, a restricted key saw every live
   model, so on a shared gateway one account could read other accounts' model ids and prices.
